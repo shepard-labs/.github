@@ -1,0 +1,98 @@
+name: Module release
+
+on:
+  workflow_call:
+    inputs:
+      module:
+        description: 'Module directory to release; empty = repo root module'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Checkout reusable workflow repository
+        uses: actions/checkout@v6
+        with:
+          repository: shepard-labs/.github
+          path: .release
+
+      - name: Determine version
+        id: version
+        env:
+          MODULE: ${{ inputs.module }}
+        run: |
+          set -e
+          if [ -n "${MODULE}" ]; then
+            PREFIX="${MODULE}/"
+            SCOPE="${MODULE}/"
+          else
+            PREFIX=""
+            SCOPE="."
+          fi
+
+          LATEST_TAG=$(git tag | grep -E "^${PREFIX}v[0-9]+\.[0-9]+\.[0-9]+$" | sed "s#^${PREFIX}##" | sort -V | tail -1 || true)
+          if [ -z "${LATEST_TAG}" ]; then
+            VERSION="v1.0.0"
+            PREV_TAG=""
+          else
+            MAJOR=$(echo "${LATEST_TAG}" | cut -d. -f1 | tr -d 'v')
+            MINOR=$(echo "${LATEST_TAG}" | cut -d. -f2)
+            PATCH=$(echo "${LATEST_TAG}" | cut -d. -f3)
+            PATCH=$((PATCH + 1))
+            VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+            PREV_TAG="${PREFIX}${LATEST_TAG}"
+          fi
+
+          NEW_TAG="${PREFIX}${VERSION}"
+
+          if [ -n "${PREV_TAG}" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" -- "${SCOPE}" || true)
+          else
+            COMMITS=$(git log -- "${SCOPE}" || true)
+          fi
+
+          if [ -n "${LATEST_TAG}" ] && [ -z "${COMMITS}" ]; then
+            SKIP="true"
+          else
+            SKIP="false"
+          fi
+
+          {
+            echo "tag=${NEW_TAG}"
+            echo "version=${VERSION}"
+            echo "prev_tag=${PREV_TAG}"
+            echo "skip=${SKIP}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        if: steps.version.outputs.skip != 'true'
+        env:
+          MODULE: ${{ inputs.module }}
+          NEW_TAG: ${{ steps.version.outputs.tag }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          SCOPE: ${{ inputs.module != '' && format('{0}/', inputs.module) || '.' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          .release/scripts/generate-release-notes.sh \
+            "${MODULE}" \
+            "${NEW_TAG}" \
+            "${PREV_TAG}" \
+            "${SCOPE}" \
+            release_notes.md
+
+      - name: Create release
+        if: steps.version.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body_path: release_notes.md

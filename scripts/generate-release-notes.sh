@@ -53,11 +53,13 @@ Date: ${TODAY}
 
 ${INPUT_RAW}"
 
+MODEL="${ANTHROPIC_MODEL:-claude-haiku-4-5}"
+
 REQUEST_BODY=$(jq -n \
-  --arg model "openai/gpt-4o-mini" \
+  --arg model "${MODEL}" \
   --arg system "You are a release-note writer for a Go library. Write concise, human-readable release notes. Use git-cliff style markdown: start with '## <module> <tag> (<date>)' using the module, tag, and date provided in the user message, then sections '### Added', '### Fixed', and '### Changed'. Omit empty groups. Each bullet should be a single user-facing sentence. Do not include commit hashes. Drop purely internal refactor entries. Output only the markdown." \
   --arg user "${USER_CONTENT}" \
-  '{model: $model, messages: [{role: "system", content: $system}, {role: "user", content: $user}], max_tokens: 800}')
+  '{model: $model, max_tokens: 800, system: $system, messages: [{role: "user", content: $user}]}')
 
 fallback() {
   if [ -n "${RANGE}" ]; then
@@ -68,14 +70,24 @@ fallback() {
   exit 0
 }
 
+if [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+  AUTH_HEADER="Authorization: Bearer ${ANTHROPIC_AUTH_TOKEN}"
+elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  AUTH_HEADER="x-api-key: ${ANTHROPIC_API_KEY}"
+else
+  echo "No Anthropic credentials (ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY); falling back to plain git log notes" >&2
+  fallback
+fi
+
 RESPONSE=$(curl -f -s -L \
   -X POST \
-  -H "Authorization: Bearer ${GITHUB_TOKEN:-}" \
+  -H "${AUTH_HEADER}" \
+  -H "anthropic-version: 2023-06-01" \
   -H "Content-Type: application/json" \
   -d "${REQUEST_BODY}" \
-  https://models.github.ai/inference/chat/completions) || fallback
+  https://api.anthropic.com/v1/messages) || fallback
 
-CONTENT=$(echo "${RESPONSE}" | jq -re '.choices[0].message.content' 2>/dev/null) || fallback
+CONTENT=$(echo "${RESPONSE}" | jq -re '.content[0].text' 2>/dev/null) || fallback
 
 if [ -z "${CONTENT}" ]; then
   fallback

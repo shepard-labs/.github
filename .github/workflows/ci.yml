@@ -16,7 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check shell script syntax
-        run: find scripts -name '*.sh' -exec bash -n {} +
+        run: |
+          find scripts -name '*.sh' -exec bash -n {} +
       - name: Validate workflow YAML
-        run: ruby -ryaml -e 'Dir[".github/workflows/*.{yml,yaml}"].each { |f| YAML.parse_file(f); puts "OK #{f}" }'
-
+        run: |
+          ruby -ryaml <<'RUBY'
+          Dir[".github/workflows/*.yml", ".github/workflows/*.yaml"].each do |f|
+            YAML.parse_file(f)
+            puts f
+          end
+          RUBY

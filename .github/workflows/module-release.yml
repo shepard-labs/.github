@@ -18,12 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout caller repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Checkout reusable workflow repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: shepard-labs/.github
           path: .release
